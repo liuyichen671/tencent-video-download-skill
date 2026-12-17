@@ -1,0 +1,15 @@
+# Netscape HTTP Cookie File
+# 用法：登录腾讯视频 VIP 后，用浏览器扩展（如 Get cookies.txt）导出，
+#       把导出的文件保存到本目录并命名为 cookie.txt，脚本会自动优先读取。
+#       也可设置环境变量 QQ_COOKIE_FILE=<绝对路径> 指向别处。
+#
+# 格式：共 7 列，必须用 Tab 分隔
+#   域  含子域  路径  Secure  过期时间(Unix秒)  名称  值
+#
+# 注意：.v.qq.com 域的会员 cookie 默认不会发给 h5vv6.video.qq.com，
+#       本工具会忽略域匹配、把全部字段拼成一个 Cookie 头发送，
+#       所以导出时请导出「全部 cookie」而不是只导出当前站点。
+#
+# 这是登录凭据，切勿外传或提交到公开仓库。本文件仅为格式示例。
+# 下面一行为占位样例，不是真实 cookie：
+.qq.com	TRUE	/	TRUE	1893456000	example_cookie_name	example_cookie_value

@@ -1,0 +1,27 @@
+# Credentials & device secrets (never commit!)
+cookie.txt
+cookies.txt
+*.wvd
+cdm/
+cdm_4464/
+content_keys.json
+.env
+
+# Runtime caches & generated state
+batch_state.json
+episodes.json
+getvinfo_*.json
+manifest.json
+keys_timeline.json
+progress.json
+__pycache__/
+*.pyc
+*.pyo
+
+# Media outputs & temporary downloads
+downloads/
+*.mp4
+*.m4s
+*.ts
+*.part
+*.bak

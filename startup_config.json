@@ -1,0 +1,320 @@
+{
+ "maxPlayWaitTime": 3000,
+ "preCheckTimeoutMs": 3000,
+ "enableServiceWorker": true,
+ "fastRenderHeaderRendered": true,
+ "tabConfig": {
+  "expIds": [
+   "100000",
+   "113067098",
+   "12673435"
+  ],
+  "playerEpisodeNewStyle": 0,
+  "txvCoreVersion": "20261202",
+  "enableDocPip": true,
+  "playerAppConfig": {
+   "adVersion": "4.4.7",
+   "adKernelName": "demux2fmp4",
+   "enableTxHevc": false,
+   "enableP2P": true,
+   "preloadConfig": {
+    "offsetTime": 60,
+    "enable": true
+   },
+   "skipWasmPipCheck": true,
+   "documentPictureInPictureConfig": {
+    "preferInitialWindowPlacement": false,
+    "width": 467,
+    "height": 263
+   },
+   "ctrlConfig": {
+    "enableDocPip": true
+   },
+   "hlsjsKernelConfig": {
+    "enableColorspaceTransferFunctionOverride": true
+   },
+   "subtitleControlPanelConfig": {
+    "rareCharacterFontUrl": "https://vm.gtimg.cn/thumbplayer/fonts/TencentVideoHanSansSC-Regular_patch.v_1.008.ttf?max_age=7776000"
+   },
+   "performanceMonitorConfig": {
+    "enabled": true
+   },
+   "autoLoadKernelVerMap": {
+    "wasm": "1.79.1",
+    "wasmAudiovivid": "1.39.2"
+   },
+   "wasmKernelConfig": {
+    "featType": "lt",
+    "baseUrl": "https://vm.gtimg.cn/thumbplayer/txv/wasm",
+    "iframeVersion": "1.0.56",
+    "token": "At2nDvmR9r3xV4/fF2RO+IskQjZGSofs8rH+RK8BjooCwObVSqpHExlOO/z9ZM8dsEoDKUbqKNIO2Vhc4miBeg8AAABieyJvcmlnaW4iOiJodHRwczovL3ZtLmd0aW1nLmNuOjQ0MyIsImZlYXR1cmUiOiJVbnJlc3RyaWN0ZWRTaGFyZWRBcnJheUJ1ZmZlciIsImV4cGlyeSI6MTc3OTE0ODgwMH0="
+   },
+   "vodFlyReporterConfig": {
+    "enableQOEReporting": true,
+    "enableReadABTestIDFromHost": true
+   },
+   "wasmAudiovividKernelConfig": {
+    "token": "Ar0xECCP+k2H9G/lqYnolsH20FOtuhAI+BTx380N3g64hO6FVa2jlM11fYpJmmdZS1/VMEETBtkirO3UJ2vt/AUAAAByeyJvcmlnaW4iOiJodHRwczovL3YucXEuY29tOjQ0MyIsImZlYXR1cmUiOiJVbnJlc3RyaWN0ZWRTaGFyZWRBcnJheUJ1ZmZlciIsImV4cGlyeSI6MTc1MzE0MjQwMCwiaXNTdWJkb21haW4iOnRydWV9",
+    "followDomain": "1",
+    "baseUrl": "https://v.qq.com/wasm-vivid-kernel",
+    "iframeVersion": "1.0.43"
+   },
+   "codecDgReportRate": 0.3,
+   "enabledVodPlayCtrlFeatures": [
+    "subtitleGetinfoCtrl",
+    "dolbyInsertAd"
+   ],
+   "tvkConfig": {
+    "enableVVCFmp4": true,
+    "useVCookie": true,
+    "enableDeviceCapabilityReporter": true,
+    "enableHarmonyAudioWorkaround": true,
+    "enableTrustedJSON": true,
+    "frameDropCheckerConfig": {
+     "avgFrameDropThreshold": 0.15,
+     "stalledQueueSize": 8
+    },
+    "enableSuhdWatermark": true,
+    "suhdWatermarkUrls": {
+     "defaultStart": "https://vm.gtimg.cn/thumbplayer/lottie/resources/max/start.json?max_age=86400",
+     "defaultEnd": "https://vm.gtimg.cn/thumbplayer/lottie/resources/max/end.json?max_age=86400",
+     "aiEnhancedEnd": "https://vm.gtimg.cn/thumbplayer/lottie/resources/max/end-aienhanced.json?max_age=86400"
+    },
+    "scoreMaskForBlocking": 1,
+    "allowDRMDowngrade": true,
+    "hardwareDecoderBlackList": {
+     "h265": {
+      "edg": [
+       [
+        "AMD"
+       ],
+       [
+        "hd"
+       ]
+      ],
+      "firefox": [
+       [
+        ".*"
+       ],
+       [
+        "sd",
+        "hd",
+        "shd",
+        "fhd",
+        "hdr10",
+        "uhd",
+        "suhd"
+       ]
+      ],
+      "chrome<109": [
+       [
+        ".*"
+       ],
+       [
+        "sd",
+        "hd",
+        "shd",
+        "fhd",
+        "hdr10",
+        "uhd",
+        "suhd"
+       ]
+      ],
+      "chrome": [
+       [
+        "SwiftShader",
+        "GT 730"
+       ],
+       [
+        "sd",
+        "hd",
+        "shd",
+        "fhd",
+        "hdr10",
+        "uhd",
+        "suhd"
+       ]
+      ],
+      "safari": [
+       [
+        "Intel"
+       ],
+       [
+        "sd",
+        "hd",
+        "shd",
+        "fhd",
+        "hdr10",
+        "uhd",
+        "suhd"
+       ]
+      ]
+     }
+    },
+    "hevcDefinitionSettings": [
+     {
+      "definition": "sd",
+      "frameRates": [
+       30
+      ],
+      "enableHdr": false
+     },
+     {
+      "definition": "hd",
+      "frameRates": [
+       30
+      ],
+      "enableHdr": false
+     },
+     {
+      "definition": "shd",
+      "frameRates": [
+       30
+      ],
+      "enableHdr": false
+     },
+     {
+      "definition": "fhd",
+      "frameRates": [
+       30
+      ],
+      "enableHdr": false
+     },
+     {
+      "definition": "uhd",
+      "frameRates": [
+       30,
+       60
+      ],
+      "enableHdr": false
+     },
+     {
+      "definition": "hdr10",
+      "frameRates": [
+       30
+      ],
+      "enableHdr": true
+     },
+     {
+      "definition": "suhd",
+      "frameRates": [
+       30,
+       60
+      ],
+      "enableHdr": true
+     }
+    ],
+    "enableTxO266": true,
+    "o266SHDCanaryConfig": [
+     {
+      "sceneID": 1,
+      "rate": 1
+     },
+     {
+      "sceneID": 2,
+      "rate": 0.5
+     },
+     {
+      "categoryType": 106,
+      "rate": 1
+     },
+     {
+      "categoryType": 3,
+      "rate": 1
+     },
+     {
+      "categoryType": 9,
+      "rate": 1
+     },
+     {
+      "categoryType": 22,
+      "rate": 1
+     },
+     {
+      "categoryType": 4,
+      "rate": 1
+     },
+     {
+      "categoryType": 31,
+      "rate": 1
+     },
+     {
+      "categoryType": 29,
+      "rate": 1
+     },
+     {
+      "categoryType": 27,
+      "rate": 1
+     },
+     {
+      "categoryType": 111,
+      "rate": 1
+     }
+    ],
+    "enableAudiovivid": false,
+    "audioTrackOptionDecorator": {
+     "useThemeSuffix": true
+    },
+    "audiovividCanaryConfig": [
+     {
+      "vid": "s00242sxrne",
+      "rate": 1
+     }
+    ]
+   },
+   "videoElementConfig": {
+    "crossorigin": true
+   },
+   "watermarkConfig": {
+    "enableObserver": true
+   }
+  },
+  "lpTags": [
+   "pcwxcj",
+   "pcwxcj_tongfa"
+  ]
+ },
+ "vinfoConfig": {
+  "playerVersion": "1.80.0",
+  "adVersion": "4.4.7",
+  "vinfoProtoVer": "9",
+  "adProtoVer": "2026091701",
+  "vinfoProxyDomain": "vd6.l.qq.com",
+  "timeout": 3000,
+  "xs": "iqbQcbYJxf1suXsyvwKDLK4y"
+ },
+ "playerInitConfig": {
+  "loadingTipControllerConfig": {
+   "weeklyLimit": 4,
+   "dailyLimit": 2,
+   "hideTipsDelay": 3000
+  },
+  "defnDecoratorControllerConfig": {
+   "tip": "应版权方要求，更高清请移步客户端观看",
+   "suffix": "VIP客户端尊享",
+   "appleClarity": {
+    "selectedImage": "https://vfiles.gtimg.cn/wupload/xy/starter/b657ea70.png",
+    "unselectedImage": "https://vfiles.gtimg.cn/wupload/xy/starter/f95191f8.png"
+   }
+  },
+  "defnLoginControllerConfig": {
+   "showShdNeedLogin": true
+  },
+  "fastForwardLimitConfig": {
+   "fastForwardTimeLimit": 60000,
+   "fastForwardShortPressLimit": 3,
+   "dailyFastForwardLimit": 2,
+   "weeklyFastForwardLimit": 4,
+   "downloadTipDuration": 5,
+   "dailyDownloadTipLimit": 1,
+   "weeklyDownloadTipLimit": 3
+  },
+  "videoEndThresholdInSeconds": 15,
+  "pipConfig": {
+   "enableZoom": false,
+   "startToZoomWidth": 400,
+   "minWidth": 400
+  },
+  "vinfoDefnToCommonKv": true
+ }
+}
