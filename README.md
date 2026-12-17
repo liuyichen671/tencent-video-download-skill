@@ -1,5 +1,7 @@
 # 腾讯视频通用下载与标准化封装工具（v3 极速版 / Agent Skill）
 
+> **简体中文** | [English](./README.en.md)
+
 **主 Skill 说明见 [`SKILL.md`](./SKILL.md)。** 让 AI 下载任意腾讯视频链接或专辑时，可将本仓库安装为 Agent Skill（例如复制到 `~/.agents/skills/tencent-video-download/`），或直接把本仓库目录路径告诉 AI 并说明需求。
 
 ## 安装与环境准备

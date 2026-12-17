@@ -6,6 +6,8 @@ agent_created: true
 
 # 腾讯视频通用下载与标准化封装（默认最高画质 H.264 / v3 极速引擎）
 
+> **简体中文** | [English](./SKILL.en.md)
+
 ## 1. 目标与固定约束
 
 把任意 `v.qq.com` 的会员正片 / 剧集 / 综艺下载为标准 **MP4（默认自动最高可用画质 + H.264/AVC + AAC）** 并保存到指定目录（默认 `./downloads`）。普通 TS 流走高速 HTTP/2 引擎；受保护分发（AES-128 / SAMPLE-AES / SAMPLE-AES-CTR / SAMPLE-AES-CBC / fMP4 / master 多变体 / Widevine / FairPlay / PlayReady）自动转第 8 节的通用标准化封装流程。
