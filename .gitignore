@@ -13,7 +13,8 @@ content_keys.json
 batch_state.json
 episodes.json
 getvinfo_*.json
-manifest.json
+/manifest.json
+!browser_extension/extension/manifest.json
 keys_timeline.json
 progress.json
 __pycache__/
