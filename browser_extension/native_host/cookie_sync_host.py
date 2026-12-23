@@ -46,7 +46,8 @@ def _default_targets():
     ]
     if os.path.exists(CONFIG_PATH):
         try:
-            cfg = json.load(open(CONFIG_PATH, encoding="utf-8"))
+            with open(CONFIG_PATH, encoding="utf-8-sig") as f:
+                cfg = json.load(f)
             cfg_targets = cfg.get("targets")
             if isinstance(cfg_targets, list) and cfg_targets:
                 targets = [str(x).strip() for x in cfg_targets if str(x).strip()]
