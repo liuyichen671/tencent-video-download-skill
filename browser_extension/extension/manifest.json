@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Tencent Video Cookie Auto-Sync",
+  "name": "腾讯视频 Cookie 自动同步",
   "version": "1.0.0",
-  "description": "Automatically sync Tencent Video (qq.com) Netscape cookies to local qq_dl cookie.txt via Native Messaging — no manual clicking required.",
+  "description": "通过 Native Messaging 自动同步腾讯视频（qq.com）Netscape Cookie 到本机 cookie.txt，无需手动点击。",
   "permissions": [
     "cookies",
     "nativeMessaging",
@@ -16,7 +16,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Tencent Video Cookie Auto-Sync",
+    "default_title": "腾讯视频 Cookie 自动同步",
     "default_popup": "popup.html"
   }
 }
