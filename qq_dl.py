@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,8 @@ FFMPEG = os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = os.environ.get("FFPROBE_BIN") or shutil.which("ffprobe") or "ffprobe"
 
 DEFN = "best"                   # 默认自动选择最高可用画质
-FAST_WORKERS = 24               # platform=4100201 整段 HTTP/2 并发
+FAST_WORKERS = max(1, int(os.environ.get("QQ_FAST_WORKERS", "48")))  # platform=4100201 整段 HTTP/2 并发
+FAST_CONNS = max(1, int(os.environ.get("QQ_FAST_CONNS", "6")))       # 独立 HTTP/2 连接池数
 H2_CONNS = 12                   # LEGO_LMT 兜底：H2 连接数
 H2_STREAMS = 256                # LEGO_LMT 兜底：总并发流
 H2_CHUNK = 8000                 # 严格 <=8000 B（<=8100 B 突发阈值内无 7s 限速）
@@ -287,42 +289,52 @@ async def _download_fast(bases, meta, total_bytes, t0):
         _save_progress("fast", done, total, total_bytes, t0)
         return
 
-    limits = httpx.Limits(max_connections=max(40, FAST_WORKERS + 8),
-                          max_keepalive_connections=max(40, FAST_WORKERS + 8))
+    conns = min(FAST_CONNS, FAST_WORKERS)
+    per_conn = max(8, FAST_WORKERS // conns + 4)
+    limits = httpx.Limits(max_connections=per_conn, max_keepalive_connections=per_conn)
     sem = asyncio.Semaphore(FAST_WORKERS)
-    async with httpx.AsyncClient(http2=True, follow_redirects=True, trust_env=False,
-                                 limits=limits, timeout=FAST_TIMEOUT) as client:
-        async def fetch_seg(item):
-            nonlocal done
-            si, expect, rel = item["index"], item["size"], item["rel"]
-            last = ""
-            async with sem:
-                for attempt in range(RETRY):
-                    pool = primary if attempt < len(primary) else all_bases
-                    base = pool[(si + attempt) % len(pool)]
-                    url = urllib.parse.urljoin(base, rel)
-                    try:
-                        r = await client.get(url, headers=_req_headers())
-                        if r.status_code in (200, 206) and len(r.content) == expect and r.content[:1] == b"\x47":
-                            _write_seg_atomic(si, r.content)
-                            _stat["ok"] += 1
-                            _stat["bytes"] += expect
-                            _stat["dl_bytes"] += expect
-                            done += 1
-                            if done % 20 == 0 or done == total:
-                                _save_progress("fast", done, total, total_bytes, t0)
-                            return
-                        last = f"HTTP {r.status_code} len={len(r.content)}/{expect}"
-                    except Exception as e:
-                        last = f"{type(e).__name__}: {str(e)[:80]}"
-                    await asyncio.sleep(0.2 + attempt * 0.3)
-            _stat["fail"] += 1
-            _failed.append({"seg": si, "error": last})
-            done += 1
-            if done % 20 == 0 or done == total:
-                _save_progress("fast", done, total, total_bytes, t0)
+    ssl_ctx = ssl.create_default_context()
+    clients = [
+        httpx.AsyncClient(http2=True, follow_redirects=True, trust_env=False,
+                          verify=ssl_ctx, limits=limits, timeout=FAST_TIMEOUT)
+        for _ in range(conns)
+    ]
 
+    async def fetch_seg(item):
+        nonlocal done
+        si, expect, rel = item["index"], item["size"], item["rel"]
+        last = ""
+        async with sem:
+            for attempt in range(RETRY):
+                pool = primary if attempt < len(primary) else all_bases
+                base = pool[(si + attempt) % len(pool)]
+                client = clients[(si + attempt) % conns]
+                url = urllib.parse.urljoin(base, rel)
+                try:
+                    r = await client.get(url, headers=_req_headers())
+                    if r.status_code in (200, 206) and len(r.content) == expect and r.content[:1] == b"\x47":
+                        _write_seg_atomic(si, r.content)
+                        _stat["ok"] += 1
+                        _stat["bytes"] += expect
+                        _stat["dl_bytes"] += expect
+                        done += 1
+                        if done % 20 == 0 or done == total:
+                            _save_progress("fast", done, total, total_bytes, t0)
+                        return
+                    last = f"HTTP {r.status_code} len={len(r.content)}/{expect}"
+                except Exception as e:
+                    last = f"{type(e).__name__}: {str(e)[:80]}"
+                await asyncio.sleep(0.2 + attempt * 0.3)
+        _stat["fail"] += 1
+        _failed.append({"seg": si, "error": last})
+        done += 1
+        if done % 20 == 0 or done == total:
+            _save_progress("fast", done, total, total_bytes, t0)
+
+    try:
         await asyncio.gather(*(fetch_seg(it) for it in pending))
+    finally:
+        await asyncio.gather(*(c.aclose() for c in clients), return_exceptions=True)
 
 
 async def _download_h2_burst(bases, meta, total_bytes, t0):

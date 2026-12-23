@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import time
@@ -39,7 +40,8 @@ sys.path.insert(0, BASE)
 import qq_drm as drm
 import qq_getvinfo as q
 
-WORKERS = max(1, int(os.environ.get("QQ_PROT_WORKERS", "32")))
+WORKERS = max(1, int(os.environ.get("QQ_PROT_WORKERS", "48")))
+H2_CONNS = max(1, int(os.environ.get("QQ_PROT_CONNS", "6")))
 RETRY = 8
 TIMEOUT = float(os.environ.get("QQ_PROT_TIMEOUT", "60.0"))
 DECRYPT = os.path.join(BASE, "qq_decrypt.py")
@@ -301,10 +303,81 @@ def done(src, it):
     return not it.get("expect") or os.path.getsize(p) == it["expect"]
 
 
-def _alt_url(url, bases, attempt):
-    if attempt <= 0 or not bases or not url.startswith(bases[0]):
+def _url_for_base(url, bases, bi):
+    if not bases:
         return url
-    return bases[attempt % len(bases)] + url[len(bases[0]):]
+    bi = bi % len(bases)
+    if bi == 0:
+        return url
+    if "/svp_" in url and "/svp_" in bases[bi]:
+        return bases[bi].split("/svp_", 1)[0] + "/svp_" + url.split("/svp_", 1)[1]
+    d0 = bases[0].rsplit("/", 1)[0] + "/"
+    if url.startswith(d0):
+        di = bases[bi].rsplit("/", 1)[0] + "/"
+        return di + url[len(d0):]
+    if url.startswith(bases[0]):
+        return bases[bi] + url[len(bases[0]):]
+    return url
+
+
+def _alt_url(url, bases, attempt):
+    if attempt <= 0 or not bases:
+        return url
+    return _url_for_base(url, bases, attempt)
+
+
+async def _probe_fast_bases(items, bases, hdrs):
+    """并发探测各 CDN 节点首包耗时，按速度排序并仅保留接近最优的节点（离线/单节点直接返回 [0]）。"""
+    if len(bases) <= 1:
+        return [0]
+    d0 = bases[0].rsplit("/", 1)[0] + "/"
+
+    def _matches_cdn(u):
+        return u.startswith(("http://", "https://")) and ("/svp_" in u or u.startswith(d0) or u.startswith(bases[0]))
+
+    sample = next(
+        (it for it in items
+         if _matches_cdn(str(it.get("url", "")))
+         and not it.get("range")
+         and (it.get("expect") or 0) >= 65536),
+        None,
+    )
+    if sample is None:
+        sample = next((it for it in items if _matches_cdn(str(it.get("url", "")))), None)
+    if sample is None:
+        return [0]
+
+    end = 262143 if (sample.get("expect") or 0) >= 262144 else 65535
+    if sample.get("range"):
+        r0, rlen = sample["range"]
+        rng_hdr = f"bytes={r0}-{r0 + min(rlen - 1, end)}"
+    else:
+        rng_hdr = f"bytes=0-{end}"
+    probe_hdrs = {**hdrs, "Range": rng_hdr}
+
+    async def probe_one(c, bi):
+        u = _url_for_base(sample["url"], bases, bi)
+        t0 = time.perf_counter()
+        try:
+            r = await c.get(u, headers=probe_hdrs)
+            dt = time.perf_counter() - t0
+            if r.status_code in (200, 206) and r.content:
+                return (dt, bi)
+        except Exception:
+            pass
+        return None
+
+    to = httpx.Timeout(connect=4.0, read=4.0, write=4.0, pool=8.0)
+    async with httpx.AsyncClient(http2=True, follow_redirects=True, trust_env=False, timeout=to) as c:
+        results = await asyncio.gather(*(probe_one(c, bi) for bi in range(len(bases))))
+    scored = sorted(x for x in results if x is not None)
+    if not scored:
+        return [0]
+    if os.environ.get("QQ_PROT_ALL_CDNS") == "1":
+        return [bi for _, bi in scored]
+    best_dt = scored[0][0]
+    cutoff = max(0.05, best_dt * 1.35)
+    return [bi for dt, bi in scored if dt <= cutoff] or [scored[0][1]]
 
 
 def _local_body(url, rng):
@@ -319,7 +392,7 @@ def _local_body(url, rng):
     return data
 
 
-async def fetch_one(client, sem, src, it, stat, t0, total_bytes, bases):
+async def fetch_one(clients, sem, src, it, stat, t0, total_bytes, bases, active_bases, item_idx):
     async with sem:
         if done(src, it):
             stat["skip"] += 1
@@ -331,9 +404,16 @@ async def fetch_one(client, sem, src, it, stat, t0, total_bytes, bases):
             if rng:
                 hdrs["Range"] = f"bytes={rng[0]}-{rng[0] + rng[1] - 1}"
             local = not str(it["url"]).startswith(("http://", "https://"))
+            n_clients = len(clients)
+            base0 = active_bases[item_idx % len(active_bases)] if active_bases else 0
             for attempt in range(RETRY):
                 try:
-                    url = _alt_url(it["url"], bases, attempt)
+                    if bases:
+                        bi = base0 if attempt == 0 else (base0 + attempt) % len(bases)
+                        url = _url_for_base(it["url"], bases, bi)
+                    else:
+                        url = it["url"]
+                    client = clients[(item_idx + attempt) % n_clients]
                     if local:
                         body = _local_body(url, rng)
                         if body is None:
@@ -384,13 +464,26 @@ async def _run(src, items, total_bytes, hdrs, bases):
     stat = {"ok": 0, "skip": 0, "fail": 0, "bytes": 0, "dl_bytes": 0, "failed": [],
             "total": len(items), "hdrs": hdrs}
     t0 = time.time()
-    limits = httpx.Limits(max_connections=WORKERS + 8, max_keepalive_connections=WORKERS + 8)
+    active_bases = await _probe_fast_bases(items, bases, hdrs)
+    conns = min(H2_CONNS, WORKERS)
+    has_remote = any(str(it.get("url", "")).startswith(("http://", "https://")) for it in items)
+    if len(bases) > 1 and has_remote:
+        log(f"[引擎] 多连接 HTTP/2: {conns} 连接 × {WORKERS} 并发 | 活跃 CDN {len(active_bases)}/{len(bases)} (优先顺序={active_bases})")
+    per_conn = max(8, WORKERS // conns + 4)
+    limits = httpx.Limits(max_connections=per_conn, max_keepalive_connections=per_conn)
     sem = asyncio.Semaphore(WORKERS)
     to = httpx.Timeout(connect=15.0, read=TIMEOUT, write=15.0, pool=max(120.0, TIMEOUT * 2))
-    async with httpx.AsyncClient(http2=True, follow_redirects=True, trust_env=False,
-                                 limits=limits, timeout=to) as client:
-        await asyncio.gather(*(fetch_one(client, sem, src, it, stat, t0, total_bytes, bases)
-                               for it in items))
+    ssl_ctx = ssl.create_default_context()
+    clients = [
+        httpx.AsyncClient(http2=True, follow_redirects=True, trust_env=False,
+                          verify=ssl_ctx, limits=limits, timeout=to)
+        for _ in range(conns)
+    ]
+    try:
+        await asyncio.gather(*(fetch_one(clients, sem, src, it, stat, t0, total_bytes, bases, active_bases, i)
+                               for i, it in enumerate(items)))
+    finally:
+        await asyncio.gather(*(c.aclose() for c in clients), return_exceptions=True)
     return stat
 
 
