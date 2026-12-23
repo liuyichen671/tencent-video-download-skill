@@ -61,6 +61,13 @@ py -3 -u qq_drm_selftest.py
 | `references/DRM支持矩阵.md` | 支持场景、策略降级、参数全表、manifest 结构、已知边界 |
 | `qq_drm.py` / `qq_drm_selftest.py` | 通用 HLS/DRM 能力层与离线自检 |
 | `cookie.txt.example` | Netscape 格式 Cookie 示例 |
+| `browser_extension/` | Chrome/Edge 免点击自动同步 Cookie 扩展与 Native Messaging 宿主（见 `browser_extension/README.md`） |
+
+## 性能与容错特性
+
+- **多 HTTP/2 连接池 + 弱网自适应**：默认 `6 连接 × 48 并发` 并按延迟优选 CDN；若开下探速 `< 1.0 MiB/s` 自动降并发至 `4–6` 并放宽读取超时至 `90s`（可通过 `QQ_PROT_CONNS` / `QQ_PROT_WORKERS` / `QQ_PROT_TIMEOUT` / `QQ_FAST_CONNS` / `QQ_FAST_WORKERS` 覆盖）。
+- **多集流水线并行**：`qq_batch.py` 批量下载多集时自动开启「下载 + 后台封装/拷贝」流水线（加 `--no-pipeline` 可关闭）。
+- **默认无 `+faststart` 重写**：`qq_decrypt.py` 默认跳过 `-movflags +faststart` 省去整片二次搬移（按需加 `--faststart`）。
 
 ## 声明与协议
 

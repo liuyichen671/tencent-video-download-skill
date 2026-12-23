@@ -1,6 +1,8 @@
 # Credentials & device secrets (never commit!)
 cookie.txt
 cookies.txt
+browser_extension/native_host/config.json
+browser_extension/native_host/com.qqdl.cookie_sync.json
 *.wvd
 cdm/
 cdm_4464/

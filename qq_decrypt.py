@@ -38,20 +38,30 @@ TOOL = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOL)
 # 独立于工具目录定位会员 Cookie（导入 qq_getvinfo 前设置，因其 COOKIE_FILE 在导入时求值）
 if not os.environ.get("QQ_COOKIE_FILE"):
-    for _p in (os.path.join(TOOL, "cookie.txt"),
-               os.path.join(os.path.expanduser("~"), "Downloads", "cookie.txt"),
-               os.path.join(os.path.expanduser("~"), "Downloads", "cookies.txt")):
-        if os.path.exists(_p):
-            os.environ["QQ_COOKIE_FILE"] = _p
-            break
+    _auto_ck = os.path.join(os.environ.get("LOCALAPPDATA", r"C:\Temp"), "qq_dl_cache", "cookie.txt")
+    _local_ck = os.path.join(TOOL, "cookie.txt")
+    _existing = [p for p in (_local_ck, _auto_ck) if os.path.exists(p)]
+    if _existing:
+        os.environ["QQ_COOKIE_FILE"] = max(_existing, key=lambda p: os.path.getmtime(p))
+    else:
+        for _p in (os.path.join(os.path.expanduser("~"), "Downloads", "cookie.txt"),
+                   os.path.join(os.path.expanduser("~"), "Downloads", "cookies.txt")):
+            if os.path.exists(_p):
+                os.environ["QQ_COOKIE_FILE"] = _p
+                break
 import qq_drm as drm
 import qq_getvinfo as q
 
 FFMPEG_BIN = drm.ffmpeg_bin()
 FFPROBE_BIN = drm.ffprobe_bin()
 DEFAULT_WVD = os.environ.get("QQ_WVD_FILE") or os.path.join(TOOL, "cdm", "device.wvd")
+FASTSTART = False
 DEFN_MIN_WIDTH = drm.DEFN_MIN_WIDTH
 DEFN_LABEL = drm.DEFN_LABEL
+
+
+def _faststart_flags():
+    return ["-movflags", "+faststart"] if FASTSTART else []
 
 
 def log(msg):
@@ -224,7 +234,7 @@ def ffmpeg_merge(triples, out):
     cmd += ["-c", "copy"]
     if has_text:
         cmd += ["-c:s", "mov_text"]
-    cmd += ["-movflags", "+faststart", out]
+    cmd += _faststart_flags() + [out]
     drm.run(cmd)
 
 
@@ -237,7 +247,7 @@ def merge_simple(inputs, out):
     cmd += ["-map", "0"]
     for i in range(1, len(inputs)):
         cmd += ["-map", f"{i}:a?", "-map", f"{i}:s?"]
-    cmd += ["-c", "copy", "-movflags", "+faststart", out]
+    cmd += ["-c", "copy"] + _faststart_flags() + [out]
     drm.run(cmd)
 
 
@@ -260,8 +270,7 @@ def strategy_ffmpeg_key(paths, keys, manifest, out, info):
             if k:
                 cmd += ["-decryption_key", k]
             cmd += ["-i", p]
-        cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy",
-                "-movflags", "+faststart", out]
+        cmd += ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy"] + _faststart_flags() + [out]
         drm.run(cmd)
         return
     ffmpeg_merge(inputs, out)
@@ -327,7 +336,7 @@ def strategy_ffmpeg_hls(src, manifest, paths, out):
     cmd += ["-map", "0:v:0?", "-map", "0:a:0?"]
     for i in range(1, len(inputs)):
         cmd += ["-map", f"{i}:a:0?"]
-    cmd += ["-c", "copy", "-movflags", "+faststart", out]
+    cmd += ["-c", "copy"] + _faststart_flags() + [out]
     drm.run(cmd)
 
 
@@ -358,6 +367,7 @@ def verify(out, manifest, info):
 
 
 def main():
+    global FASTSTART
     ap = argparse.ArgumentParser(description="本机流媒体分片通用标准化封装（多 DRM 场景）")
     ap.add_argument("--src", required=True, help="含 manifest.json 的分片目录")
     ap.add_argument("--out", default=None, help="成片输出路径")
@@ -374,7 +384,9 @@ def main():
     ap.add_argument("--tmp", default=None, help="本地临时拼接目录")
     ap.add_argument("--keep-tmp", action="store_true", help="保留临时拼接文件")
     ap.add_argument("--no-decode-check", action="store_true")
+    ap.add_argument("--faststart", action="store_true", help="追加 -movflags +faststart（本地播放通常无需开启）")
     args = ap.parse_args()
+    FASTSTART = bool(args.faststart)
 
     src = args.src
     manifest = load_manifest(src)

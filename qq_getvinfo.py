@@ -22,9 +22,22 @@ from Crypto.Cipher import AES
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 _LOCAL_COOKIE = os.path.join(BASE, "cookie.txt")
+_AUTO_COOKIE = os.path.join(os.environ.get("LOCALAPPDATA", r"C:\Temp"), "qq_dl_cache", "cookie.txt")
 _FALLBACK_COOKIE = os.path.join(os.path.expanduser("~"), "Downloads", "cookies.txt")
-COOKIE_FILE = os.environ.get("QQ_COOKIE_FILE") or (
-    _LOCAL_COOKIE if os.path.exists(_LOCAL_COOKIE) else _FALLBACK_COOKIE)
+
+
+def resolve_cookie_file():
+    """按 QQ_COOKIE_FILE > 本地/自动同步中最新的一份 > Downloads/cookies.txt 解析 Cookie 路径。"""
+    env_ck = os.environ.get("QQ_COOKIE_FILE")
+    if env_ck:
+        return env_ck
+    existing = [p for p in (_LOCAL_COOKIE, _AUTO_COOKIE) if os.path.exists(p)]
+    if existing:
+        return max(existing, key=lambda p: os.path.getmtime(p))
+    return _FALLBACK_COOKIE
+
+
+COOKIE_FILE = resolve_cookie_file()
 
 VID = ""
 CID = ""
@@ -70,12 +83,13 @@ def set_target(vid, cid=""):
 
 def load_cookies():
     """返回 (全量 Cookie 头字符串, {name: value})，忽略域匹配。"""
-    if not os.path.exists(COOKIE_FILE):
+    cookie_path = resolve_cookie_file()
+    if not os.path.exists(cookie_path):
         raise FileNotFoundError(
-            f"未找到 Cookie 文件: {COOKIE_FILE}。请导出 Netscape 格式放到本目录 cookie.txt 或设置 QQ_COOKIE_FILE"
+            f"未找到 Cookie 文件: {cookie_path}。请导出 Netscape 格式放到本目录 cookie.txt、安装自动同步扩展或设置 QQ_COOKIE_FILE"
         )
     pairs = []
-    with open(COOKIE_FILE, encoding="utf-8", errors="replace") as f:
+    with open(cookie_path, encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.rstrip("\r\n")
             if not line or line.startswith("#"):

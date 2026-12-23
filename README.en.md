@@ -70,6 +70,13 @@ py -3 -u qq_drm_selftest.py
 | [`references/en/standardized-muxing.md`](./references/en/standardized-muxing.md) | Protected distribution (`SAMPLE-AES-CTR` / fMP4 / implicit IV) specification & box-tree analysis |
 | [`references/en/drm-support-matrix.md`](./references/en/drm-support-matrix.md) | Supported HLS/DRM matrix, strategy fallback chain, full CLI options, `manifest.json` schema |
 | [`cookie.txt.example`](./cookie.txt.example) | Netscape cookie file format example |
+| [`browser_extension/`](./browser_extension/README.md) | Zero-click Chrome/Edge MV3 Cookie Auto-Sync extension & Native Messaging host |
+
+## Performance & Resilience
+
+- **Multi-HTTP/2 pool + weak-network adaptation**: Defaults to `6` independent HTTP/2 clients × `48` workers with latency-ranked CDN selection; auto-throttles to `4–6` workers and `90s` read timeout when probed speed is `< 1.0 MiB/s` (overridable via `QQ_PROT_CONNS` / `QQ_PROT_WORKERS` / `QQ_PROT_TIMEOUT` / `QQ_FAST_CONNS` / `QQ_FAST_WORKERS`).
+- **Multi-episode pipelining**: `qq_batch.py` overlaps downloading episode `N+1` with background muxing/copying of episode `N` (disable with `--no-pipeline`).
+- **Fast muxing**: `qq_decrypt.py` skips `-movflags +faststart` by default to avoid rewriting the entire MP4 (opt in with `--faststart`).
 
 ## License & Disclaimer
 

@@ -12,6 +12,7 @@
     py -3 -u qq_batch.py album <URL> --out <输出目录> [--defn best] [--include 词1,词2] [--exclude 词1,词2] [--category 栏目名] [--limit N]
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -155,19 +156,54 @@ def configure(cache_root, cid, vid, final, defn="best", use_hevc=False, require_
     return wd
 
 
-def _run_protected(r, cid, final, expect, defn, wd, use_hevc=False, prefetched_vinfo=None):
+def _finalize_ts_job(wd, final, expect, require_hevc, defn, resolved_title):
+    try:
+        dl.merge_dir(wd, final)
+        if verify(final, expect, require_hevc=require_hevc, defn=defn):
+            cleanup(wd)
+            return "ok", final, defn, False, resolved_title
+    except Exception as e:
+        print(f"  [后台合并失败] {type(e).__name__}: {str(e)[:200]}", flush=True)
+    return "fail", final, defn, False, resolved_title
+
+
+def _finalize_protected_job(prot_src, final, expect, defn, wd, opts, resolved_title):
+    import qq_protected as prot
+    try:
+        prot.run_pipeline(src=prot_src, out=final, **opts)
+        if verify(final, expect, require_hevc=False, defn=defn):
+            cleanup(wd)
+            if prot_src and os.path.isdir(prot_src):
+                shutil.rmtree(prot_src, ignore_errors=True)
+                print(f"  [清理] 受保护分片缓存目录 {prot_src}", flush=True)
+            return "ok", final, defn, True, resolved_title
+    except Exception as pe:
+        pmsg = str(pe)
+        print(f"  [后台标准化封装失败] {type(pe).__name__}: {pmsg[:300]}", flush=True)
+        if any(k in pmsg for k in FATAL_ERR_KEYS):
+            raise
+    return "fail", final, defn, True, resolved_title
+
+
+def _run_protected(r, cid, final, expect, defn, wd, use_hevc=False, prefetched_vinfo=None, executor=None):
     if verify(final, expect, require_hevc=False, defn=defn):
         print(f"  [跳过] 已完成受保护成片 {os.path.basename(final)}", flush=True)
         return "skip"
     import qq_protected as prot
+    opts = {k: v for k, v in OPTS.items() if k not in ("m3u8",)}
     for p_attempt in range(1, 4):
-        print(f"  [分支] 受保护分发 第 {p_attempt} 轮 -> 分片落盘 + 标准化封装", flush=True)
+        print(f"  [分支] 受保护分发 第 {p_attempt} 轮 -> 分片落盘" + (" (流水线)" if executor else " + 标准化封装"), flush=True)
         try:
             prot_src, _ = prot.run_pipeline(
                 vid=r["vid"], cid=cid, out=final, defn=defn, hevc=use_hevc,
                 prefetched_vinfo=prefetched_vinfo if p_attempt == 1 else None,
-                **{k: v for k, v in OPTS.items() if k not in ("m3u8",)},
+                download_only=bool(executor),
+                **opts,
             )
+            if executor:
+                return ("pending", executor.submit(
+                    _finalize_protected_job, prot_src, final, expect, defn, wd, opts, r.get("title") or r["vid"]
+                ))
             if verify(final, expect, require_hevc=False, defn=defn):
                 cleanup(wd)
                 if prot_src and os.path.isdir(prot_src):
@@ -184,7 +220,7 @@ def _run_protected(r, cid, final, expect, defn, wd, use_hevc=False, prefetched_v
 
 
 def download_one(cache_root, default_cid, idx, r, out_dir, defn="best",
-                 use_hevc=False, require_hevc=False, indexed=True, prev_state=None):
+                 use_hevc=False, require_hevc=False, indexed=True, prev_state=None, executor=None):
     cid = r.get("cid") or default_cid
     prev_state = prev_state or {}
     prev_prot = bool(prev_state.get("protected"))
@@ -249,7 +285,12 @@ def download_one(cache_root, default_cid, idx, r, out_dir, defn="best",
     for attempt in range(1, 4):
         print(f"  [下载] 第 {attempt} 轮 | vid={r['vid']} | defn={actual_defn}", flush=True)
         try:
-            if dl.download(prefetched_vinfo=prefetched if attempt == 1 else None):
+            if dl.download(prefetched_vinfo=prefetched if attempt == 1 else None, do_merge=(executor is None)):
+                if executor is not None:
+                    fut = executor.submit(
+                        _finalize_ts_job, wd, final, expect, require_hevc, actual_defn, resolved_title
+                    )
+                    return ("pending", fut), final, actual_defn, False, resolved_title
                 if verify(final, expect, require_hevc=require_hevc, defn=actual_defn):
                     cleanup(wd)
                     return "ok", final, actual_defn, False, resolved_title
@@ -260,8 +301,8 @@ def download_one(cache_root, default_cid, idx, r, out_dir, defn="best",
                 raise
             if isinstance(e, dl.ProtectedStream):
                 st = _run_protected(
-                    r, cid, final, expect, e.defn or actual_defn, wd,
-                    use_hevc=use_hevc, prefetched_vinfo=e.vinfo,
+                    {**r, "title": resolved_title}, cid, final, expect, e.defn or actual_defn, wd,
+                    use_hevc=use_hevc, prefetched_vinfo=e.vinfo, executor=executor,
                 )
                 return st, final, e.defn or actual_defn, True, resolved_title
             if "非 H.265" in msg:
@@ -272,15 +313,16 @@ def download_one(cache_root, default_cid, idx, r, out_dir, defn="best",
     return "fail", final, actual_defn, False, resolved_title
 
 
-def run_batch(items, default_cid, out_dir, defn="best", use_hevc=False, require_hevc=False, indexed=True):
+def run_batch(items, default_cid, out_dir, defn="best", use_hevc=False, require_hevc=False, indexed=True, pipeline=True):
     os.makedirs(out_dir, exist_ok=True)
     cache_root = get_cache_root(out_dir)
     os.makedirs(cache_root, exist_ok=True)
     state_path = os.path.join(cache_root, "batch_state.json")
     total_h = sum(int(r.get("duration") or 0) for r in items) / 3600
     codec_str = "HEVC(严格)" if require_hevc else ("HEVC(优先)" if use_hevc else "H.264(默认)")
+    use_pipe = bool(pipeline and len(items) > 1)
     print(f"[批量] {len(items)} 集 | 内容 {total_h:.1f} 小时 | {defn} "
-          f"{codec_str} | 缓存 {cache_root} | 输出 {out_dir}", flush=True)
+          f"{codec_str} | {'流水线并行' if use_pipe else '串行'} | 缓存 {cache_root} | 输出 {out_dir}", flush=True)
 
     if os.path.exists(state_path):
         with open(state_path, encoding="utf-8") as f:
@@ -288,22 +330,50 @@ def run_batch(items, default_cid, out_dir, defn="best", use_hevc=False, require_
     else:
         state = {}
     t0 = time.time()
-    for i, r in enumerate(items, 1):
-        title = r.get("title") or r["vid"]
-        print(f"\n===== [{i}/{len(items)}] {title} | {r.get('duration', 0)}s | vid={r['vid']} =====",
-              flush=True)
-        st, out_file, actual_defn, is_prot, resolved_title = download_one(
-            cache_root, default_cid, i, r, out_dir,
-            defn=defn, use_hevc=use_hevc, require_hevc=require_hevc,
-            indexed=indexed, prev_state=state.get(r["vid"]),
-        )
-        state[r["vid"]] = {
-            "index": i, "title": resolved_title, "status": st,
-            "file": out_file, "defn": actual_defn, "protected": is_prot,
-        }
+
+    def _save_state(vid, entry):
+        state[vid] = entry
         with open(state_path, "w", encoding="utf-8") as f:
             json.dump(state, f, ensure_ascii=False, indent=1)
-        print(f"[汇总] {i}/{len(items)} 状态={st} 累计 {((time.time()-t0)/60):.1f}min", flush=True)
+
+    def _flush_pending(pending):
+        if pending is None:
+            return
+        p_idx, p_vid, fut = pending
+        f_st, f_file, f_defn, f_prot, f_title = fut.result()
+        _save_state(p_vid, {
+            "index": p_idx, "title": f_title, "status": f_st,
+            "file": f_file, "defn": f_defn, "protected": f_prot,
+        })
+        print(f"[流水线完成] {p_idx}/{len(items)} {f_title} 状态={f_st} 累计 {((time.time()-t0)/60):.1f}min", flush=True)
+
+    pending = None
+    ctx = concurrent.futures.ThreadPoolExecutor(max_workers=1) if use_pipe else None
+    try:
+        for i, r in enumerate(items, 1):
+            title = r.get("title") or r["vid"]
+            print(f"\n===== [{i}/{len(items)}] {title} | {r.get('duration', 0)}s | vid={r['vid']} =====",
+                  flush=True)
+            st, out_file, actual_defn, is_prot, resolved_title = download_one(
+                cache_root, default_cid, i, r, out_dir,
+                defn=defn, use_hevc=use_hevc, require_hevc=require_hevc,
+                indexed=indexed, prev_state=state.get(r["vid"]), executor=ctx,
+            )
+            if isinstance(st, tuple) and st[0] == "pending":
+                if pending is not None:
+                    _flush_pending(pending)
+                pending = (i, r["vid"], st[1])
+                print(f"[汇总] {i}/{len(items)} 分片就绪 -> 后台封装/拷贝中，立即开始下一集", flush=True)
+            else:
+                _save_state(r["vid"], {
+                    "index": i, "title": resolved_title, "status": st,
+                    "file": out_file, "defn": actual_defn, "protected": is_prot,
+                })
+                print(f"[汇总] {i}/{len(items)} 状态={st} 累计 {((time.time()-t0)/60):.1f}min", flush=True)
+        _flush_pending(pending)
+    finally:
+        if ctx is not None:
+            ctx.shutdown(wait=True)
 
     cur_vids = {r["vid"] for r in items}
     fails = [v for k, v in state.items() if k in cur_vids and v["status"] == "fail"]
@@ -361,6 +431,7 @@ def main():
         p.add_argument("--strategy", default="auto",
                        choices=["auto", "ffmpeg_key", "mp4decrypt", "builtin", "ffmpeg_hls", "clear_copy"])
         p.add_argument("--allow-clear", action="store_true", help="明文列表也允许落盘并封装")
+        p.add_argument("--no-pipeline", action="store_true", help="关闭多集下载与封装/拷贝流水线并行")
 
     p_url = sub.add_parser("url", help="通过播放页 URL 下载单集")
     p_url.add_argument("target", help="腾讯视频播放页 URL")
@@ -413,19 +484,22 @@ def main():
             raise SystemExit("URL 中未找到具体 VID；若要整部枚举请改用 album 子命令")
         items = [{"vid": vid, "cid": cid, "title": args.title or vid, "duration": 0}]
         raise SystemExit(run_batch(items, cid, args.out, defn=args.defn,
-                                   use_hevc=use_hevc, require_hevc=require_hevc, indexed=False))
+                                   use_hevc=use_hevc, require_hevc=require_hevc, indexed=False,
+                                   pipeline=not args.no_pipeline))
 
     if args.cmd == "vid":
         items = [{"vid": args.vid, "cid": args.cid, "title": args.title or args.vid, "duration": 0}]
         raise SystemExit(run_batch(items, args.cid, args.out, defn=args.defn,
-                                   use_hevc=use_hevc, require_hevc=require_hevc, indexed=False))
+                                   use_hevc=use_hevc, require_hevc=require_hevc, indexed=False,
+                                   pipeline=not args.no_pipeline))
 
     if args.cmd == "list":
         cid, items = _load_list_file(args.plan, args.cid)
         if args.flat:
             items = [{**x, "subdir": ""} for x in items]
         raise SystemExit(run_batch(items, cid, args.out, defn=args.defn,
-                                   use_hevc=use_hevc, require_hevc=require_hevc, indexed=True))
+                                   use_hevc=use_hevc, require_hevc=require_hevc, indexed=True,
+                                   pipeline=not args.no_pipeline))
 
     if args.cmd == "album":
         res = qs.enumerate_album(
@@ -439,7 +513,8 @@ def main():
                       f, ensure_ascii=False, indent=1)
         print(f"[清单] 已保存 {ep_file}", flush=True)
         raise SystemExit(run_batch(res["episodes"], res["cid"], args.out,
-                                   defn=args.defn, use_hevc=use_hevc, require_hevc=require_hevc, indexed=True))
+                                   defn=args.defn, use_hevc=use_hevc, require_hevc=require_hevc, indexed=True,
+                                   pipeline=not args.no_pipeline))
 
 
 if __name__ == "__main__":

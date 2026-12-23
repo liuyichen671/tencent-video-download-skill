@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>腾讯视频 Cookie 自动同步</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 330px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      color: #1f2937;
+      background: #f9fafb;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .title { font-size: 14px; font-weight: 600; color: #111827; }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: #e5e7eb;
+      color: #374151;
+    }
+    .badge.synced { background: #dcfce7; color: #166534; }
+    .badge.error, .badge.host_error { background: #fee2e2; color: #991b1b; }
+    .badge.waiting_login { background: #fef3c7; color: #92400e; }
+    .card {
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 5px 0;
+      gap: 8px;
+    }
+    .label { color: #6b7280; flex-shrink: 0; }
+    .val { color: #111827; text-align: right; word-break: break-all; font-size: 12px; }
+    .paths {
+      margin-top: 4px;
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      color: #374151;
+      background: #f3f4f6;
+      padding: 6px 8px;
+      border-radius: 4px;
+      word-break: break-all;
+      max-height: 70px;
+      overflow-y: auto;
+    }
+    .err {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #b91c1c;
+      background: #fef2f2;
+      padding: 6px 8px;
+      border-radius: 4px;
+      word-break: break-word;
+    }
+    .actions { display: flex; gap: 8px; }
+    button {
+      flex: 1;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #syncBtn { background: #2563eb; color: #fff; }
+    #syncBtn:disabled { background: #93c5fd; cursor: wait; }
+    #copyIdBtn { background: #e5e7eb; color: #111827; flex: 0 0 auto; padding: 3px 8px; font-size: 11px; }
+    .toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">腾讯视频 Cookie 自动同步</div>
+    <span id="statusBadge" class="badge">初始化</span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span class="label">自动同步</span>
+      <label class="toggle">
+        <input id="autoSyncToggle" type="checkbox" checked />
+        <span id="autoSyncText">已开启</span>
+      </label>
+    </div>
+    <div class="row">
+      <span class="label">最近同步</span>
+      <span id="lastSync" class="val">—</span>
+    </div>
+    <div class="row">
+      <span class="label">Cookie 数量</span>
+      <span id="cookieCount" class="val">—</span>
+    </div>
+    <div class="row">
+      <span class="label">扩展 ID</span>
+      <button id="copyIdBtn" type="button">复制 ID</button>
+    </div>
+    <div id="extId" class="paths"></div>
+    <div id="writtenPaths" class="paths" style="display:none;"></div>
+    <div id="errorBox" class="err" style="display:none;"></div>
+  </div>
+
+  <div class="actions">
+    <button id="syncBtn" type="button">立即同步</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -459,7 +459,7 @@ async def _run_download(bases, meta, total_bytes, t0):
         await _download_h2_burst(bases, meta, total_bytes, t0)
 
 
-def download(max_segments=None, prefetched_vinfo=None):
+def download(max_segments=None, prefetched_vinfo=None, do_merge=True):
     global _stat, _failed
     _stat = {"ok": 0, "skip": 0, "fail": 0, "bytes": 0, "dl_bytes": 0, "start": time.time()}
     _failed = []
@@ -479,30 +479,35 @@ def download(max_segments=None, prefetched_vinfo=None):
     if _failed:
         print(f"[注意] {len(_failed)} 分片失败，重跑即可续传", flush=True)
         return False
+    if not do_merge:
+        print("[下载完成] 分片已就绪，转交后台合并", flush=True)
+        return True
     print("[下载完成] 开始合并", flush=True)
     return merge()
 
 
-def merge():
-    ensure_dirs()
-    mf = os.path.join(OUT_DIR, "manifest.json")
+def merge_dir(wd, final_mp4):
+    """无状态合并指定缓存目录的 TS 分片到 final_mp4（可供后台流水线线程安全调用）。"""
+    seg_dir = os.path.join(wd, "segments")
+    os.makedirs(seg_dir, exist_ok=True)
+    mf = os.path.join(wd, "manifest.json")
     if not os.path.exists(mf):
         raise RuntimeError("缺少 manifest.json，请先运行 download")
     m = json.load(open(mf, encoding="utf-8"))
     for item in m["meta"]:
         si, expect = item["index"], item["size"]
-        p = seg_path(si)
+        p = os.path.join(seg_dir, f"seg_{si:04d}.ts")
         if not os.path.exists(p) or os.path.getsize(p) != expect:
             raise RuntimeError(f"分片缺失或长度不符 {p}")
 
     nseg = len(m["meta"])
-    lst = os.path.join(OUT_DIR, "concat.txt")
+    lst = os.path.join(wd, "concat.txt")
     with open(lst, "w", encoding="utf-8") as f:
         for si in range(nseg):
-            p = seg_path(si).replace("\\", "/")
+            p = os.path.join(seg_dir, f"seg_{si:04d}.ts").replace("\\", "/")
             f.write(f"file '{p}'\n")
 
-    mux_tmp = os.path.join(OUT_DIR, "_mux_tmp.mp4")
+    mux_tmp = os.path.join(wd, "_mux_tmp.mp4")
     cmd = [
         FFMPEG, "-y", "-hide_banner", "-loglevel", "warning",
         "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", lst,
@@ -521,17 +526,22 @@ def merge():
     ], capture_output=True, text=True)
     print("[ffprobe]", v.stdout[:1200], flush=True)
 
-    os.makedirs(os.path.dirname(os.path.abspath(FINAL_MP4)), exist_ok=True)
-    if os.path.abspath(mux_tmp) != os.path.abspath(FINAL_MP4):
-        part = FINAL_MP4 + ".part"
+    os.makedirs(os.path.dirname(os.path.abspath(final_mp4)), exist_ok=True)
+    if os.path.abspath(mux_tmp) != os.path.abspath(final_mp4):
+        part = final_mp4 + ".part"
         try:
-            os.replace(mux_tmp, FINAL_MP4)
+            os.replace(mux_tmp, final_mp4)
         except OSError:
             shutil.copy2(mux_tmp, part)
-            os.replace(part, FINAL_MP4)
+            os.replace(part, final_mp4)
             os.remove(mux_tmp)
-    print(f"[完成] {FINAL_MP4}  {os.path.getsize(FINAL_MP4)/1024/1024:.1f} MiB", flush=True)
+    print(f"[完成] {final_mp4}  {os.path.getsize(final_mp4)/1024/1024:.1f} MiB", flush=True)
     return True
+
+
+def merge():
+    ensure_dirs()
+    return merge_dir(OUT_DIR, FINAL_MP4)
 
 
 def status():

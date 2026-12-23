@@ -327,9 +327,9 @@ def _alt_url(url, bases, attempt):
 
 
 async def _probe_fast_bases(items, bases, hdrs):
-    """并发探测各 CDN 节点首包耗时，按速度排序并仅保留接近最优的节点（离线/单节点直接返回 [0]）。"""
-    if len(bases) <= 1:
-        return [0]
+    """并发探测各 CDN 节点首包耗时与带宽，返回 (活跃节点索引列表, 最快测速 MiB/s | None)。"""
+    if not bases:
+        return [0], None
     d0 = bases[0].rsplit("/", 1)[0] + "/"
 
     def _matches_cdn(u):
@@ -345,7 +345,7 @@ async def _probe_fast_bases(items, bases, hdrs):
     if sample is None:
         sample = next((it for it in items if _matches_cdn(str(it.get("url", "")))), None)
     if sample is None:
-        return [0]
+        return [0], None
 
     end = 262143 if (sample.get("expect") or 0) >= 262144 else 65535
     if sample.get("range"):
@@ -362,7 +362,7 @@ async def _probe_fast_bases(items, bases, hdrs):
             r = await c.get(u, headers=probe_hdrs)
             dt = time.perf_counter() - t0
             if r.status_code in (200, 206) and r.content:
-                return (dt, bi)
+                return (dt, bi, len(r.content))
         except Exception:
             pass
         return None
@@ -372,12 +372,14 @@ async def _probe_fast_bases(items, bases, hdrs):
         results = await asyncio.gather(*(probe_one(c, bi) for bi in range(len(bases))))
     scored = sorted(x for x in results if x is not None)
     if not scored:
-        return [0]
+        return [0], None
+    best_dt, best_bi, best_bytes = scored[0]
+    probe_mib_s = (best_bytes / 1024 / 1024) / max(best_dt, 1e-4)
     if os.environ.get("QQ_PROT_ALL_CDNS") == "1":
-        return [bi for _, bi in scored]
-    best_dt = scored[0][0]
+        return [bi for _, bi, _ in scored], probe_mib_s
     cutoff = max(0.05, best_dt * 1.35)
-    return [bi for dt, bi in scored if dt <= cutoff] or [scored[0][1]]
+    active = [bi for dt, bi, _ in scored if dt <= cutoff] or [best_bi]
+    return active, probe_mib_s
 
 
 def _local_body(url, rng):
@@ -464,20 +466,30 @@ async def _run(src, items, total_bytes, hdrs, bases):
     stat = {"ok": 0, "skip": 0, "fail": 0, "bytes": 0, "dl_bytes": 0, "failed": [],
             "total": len(items), "hdrs": hdrs}
     t0 = time.time()
-    active_bases = await _probe_fast_bases(items, bases, hdrs)
-    conns = min(H2_CONNS, WORKERS)
+    active_bases, probe_mib_s = await _probe_fast_bases(items, bases, hdrs)
+    eff_workers = WORKERS
+    eff_conns = min(H2_CONNS, eff_workers)
+    eff_timeout = TIMEOUT
     has_remote = any(str(it.get("url", "")).startswith(("http://", "https://")) for it in items)
-    if len(bases) > 1 and has_remote:
-        log(f"[引擎] 多连接 HTTP/2: {conns} 连接 × {WORKERS} 并发 | 活跃 CDN {len(active_bases)}/{len(bases)} (优先顺序={active_bases})")
-    per_conn = max(8, WORKERS // conns + 4)
+    if "QQ_PROT_WORKERS" not in os.environ and probe_mib_s is not None and probe_mib_s < 1.0:
+        eff_workers = 4 if probe_mib_s < 0.25 else 6
+        eff_conns = min(2, H2_CONNS, eff_workers)
+        if "QQ_PROT_TIMEOUT" not in os.environ:
+            eff_timeout = max(TIMEOUT, 90.0)
+        log(f"[引擎] 弱网自适应 (探测 {probe_mib_s:.2f} MiB/s < 1.0): 降为 {eff_conns} 连接 × {eff_workers} 并发, "
+            f"read超时={eff_timeout:.0f}s | 活跃 CDN={active_bases}")
+    elif has_remote:
+        spd_s = f" | 探速 {probe_mib_s:.1f} MiB/s" if probe_mib_s is not None else ""
+        log(f"[引擎] 多连接 HTTP/2: {eff_conns} 连接 × {eff_workers} 并发 | 活跃 CDN {len(active_bases)}/{len(bases)} (优先={active_bases}){spd_s}")
+    per_conn = max(8, eff_workers // eff_conns + 4)
     limits = httpx.Limits(max_connections=per_conn, max_keepalive_connections=per_conn)
-    sem = asyncio.Semaphore(WORKERS)
-    to = httpx.Timeout(connect=15.0, read=TIMEOUT, write=15.0, pool=max(120.0, TIMEOUT * 2))
+    sem = asyncio.Semaphore(eff_workers)
+    to = httpx.Timeout(connect=15.0, read=eff_timeout, write=15.0, pool=max(120.0, eff_timeout * 2))
     ssl_ctx = ssl.create_default_context()
     clients = [
         httpx.AsyncClient(http2=True, follow_redirects=True, trust_env=False,
                           verify=ssl_ctx, limits=limits, timeout=to)
-        for _ in range(conns)
+        for _ in range(eff_conns)
     ]
     try:
         await asyncio.gather(*(fetch_one(clients, sem, src, it, stat, t0, total_bytes, bases, active_bases, i)
